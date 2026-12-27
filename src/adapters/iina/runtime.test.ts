@@ -81,3 +81,60 @@ test("loading and reloading the sidebar preserves its Keychain message bridge", 
     expect(result.stderr.toString()).toBe("");
     expect(result.exitCode).toBe(0);
 });
+
+test("open on launch opens the library when idle and shows the sidebar once loaded", () => {
+    const result = Bun.spawnSync([process.execPath, "-"], {
+        cwd: new URL("../../../", import.meta.url).pathname,
+        stdin: Buffer.from(`
+            import { mock, expect } from "bun:test";
+            const base = process.cwd() + "/src/";
+            const events = new Map();
+            let openLibraryCalls = 0;
+            let showSidebarCalls = 0;
+
+            mock.module(base + "adapters/iina/mediaOverlay.ts", () => Object.fromEntries([
+                "clearBackdropContext", "initializeMediaOverlay", "loadMediaOverlay",
+                "refreshMediaOverlay", "setBackdropContext", "setBackdropPresentation", "setSidebarWidth"
+            ].map(name => [name, () => {}])));
+            mock.module(base + "adapters/iina/playbackRuntime.ts", () => ({
+                initializePlaybackHandlers: () => ({
+                    openLibrary: () => {
+                        openLibraryCalls += 1;
+                        return true;
+                    },
+                    play() {}, queue() {}, onAuthCleared() {}
+                })
+            }));
+
+            globalThis.iina = {
+                core: { window: { loaded: false, sidebar: null } },
+                event: { on: (name, handler) => events.set(name, handler) },
+                menu: { item: () => ({}), addItem() {} },
+                mpv: { getFlag: () => false, getString: () => "" },
+                preferences: { get: key => key === "openOnLaunchEnabled" ? true : undefined },
+                sidebar: {
+                    loadFile() {},
+                    onMessage() {},
+                    postMessage() {},
+                    show() { showSidebarCalls += 1; },
+                    hide() {}
+                },
+                utils: {}
+            };
+
+            await import(base + "adapters/iina/runtime.ts");
+            await new Promise(resolve => setTimeout(resolve, 350));
+            expect(openLibraryCalls).toBe(1);
+
+            events.get("iina.window-loaded")();
+            await new Promise(resolve => setTimeout(resolve, 350));
+            expect(showSidebarCalls).toBe(1);
+
+            events.get("iina.window-will-close")();
+        `),
+        stdout: "pipe",
+        stderr: "pipe"
+    });
+    expect(result.stderr.toString()).toBe("");
+    expect(result.exitCode).toBe(0);
+});
