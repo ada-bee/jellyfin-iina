@@ -80,7 +80,8 @@
       skipSegmentsEnabled: true,
       autoplayNextEpisodeEnabled: true,
       backdropPreviewsEnabled: true,
-      preferEpisodeImagesInNextUp: false
+      preferEpisodeImagesInNextUp: false,
+      openOnLaunchEnabled: false
     },
     permissions: [
       "network-request",
@@ -95,6 +96,7 @@
   var CLIENT_VERSION = Info_default.version;
   // src/adapters/iina/constants.ts
   var SHOW_SIDEBAR_DELAY_MS = 300;
+  var OPEN_ON_LAUNCH_DELAY_MS = 250;
   var JELLYFIN_LIBRARY_TITLE = "Jellyfin";
   var JELLYFIN_LIBRARY_HOST_URL = "av://lavfi:color@jellyfin=c=0x202020,fps=1,scale=s=1920x1080,setsar=1";
   var RESUME_SEEK_DELAY_MS = 1000;
@@ -106,6 +108,7 @@
   var AUTOPLAY_NEXT_PREF_KEY = "autoplayNextEpisodeEnabled";
   var BACKDROP_PREVIEWS_PREF_KEY = "backdropPreviewsEnabled";
   var PREFER_EPISODE_IMAGES_IN_NEXT_UP_PREF_KEY = "preferEpisodeImagesInNextUp";
+  var OPEN_ON_LAUNCH_PREF_KEY = "openOnLaunchEnabled";
 
   // src/adapters/iina/clock.ts
   class IinaClock {
@@ -2044,6 +2047,9 @@
   function shouldOpenJellyfinLibrary(state) {
     return !state.windowReady && (state.windowClosed || !state.windowLoaded && !state.mediaPath);
   }
+  function shouldAutoOpenJellyfinOnLaunch(state) {
+    return state.enabled && !state.windowReady && !state.windowClosed && !state.windowLoaded && !state.mediaPath;
+  }
 
   // src/jellyfin/credentials.ts
   var CREDENTIAL_SERVICE = "jellyfin-session";
@@ -2141,6 +2147,7 @@
   var backdropPreviewsEnabled = true;
   var activeBackdropItemId2 = "";
   var sidebarVisibilityTimer = null;
+  var openOnLaunchTimer = null;
   function getSidebarVisibility() {
     const sidebarWithVisibility = sidebar;
     const trackedOpen = typeof sidebarWithVisibility.isVisible === "function" ? sidebarWithVisibility.isVisible() : sidebarVisible;
@@ -2174,6 +2181,43 @@
       return true;
     }
     return Boolean(value);
+  }
+  function getOpenOnLaunchEnabled() {
+    return Boolean(preferences.get(OPEN_ON_LAUNCH_PREF_KEY));
+  }
+  function getCurrentLaunchState() {
+    return {
+      windowReady,
+      windowClosed,
+      windowLoaded: core.window.loaded,
+      mediaPath: mpv.getString("path")
+    };
+  }
+  function cancelOpenOnLaunch() {
+    if (!openOnLaunchTimer) {
+      return;
+    }
+    clearTimeout(openOnLaunchTimer);
+    openOnLaunchTimer = null;
+  }
+  function openLibraryForLaunch() {
+    if (!shouldAutoOpenJellyfinOnLaunch({
+      enabled: getOpenOnLaunchEnabled(),
+      ...getCurrentLaunchState()
+    })) {
+      return;
+    }
+    logDebug("Jellyfin: Opening library on launch");
+    pendingShowSidebar = playbackController.openLibrary();
+  }
+  function scheduleOpenOnLaunch() {
+    if (!getOpenOnLaunchEnabled()) {
+      return;
+    }
+    openOnLaunchTimer = setTimeout(() => {
+      openOnLaunchTimer = null;
+      openLibraryForLaunch();
+    }, OPEN_ON_LAUNCH_DELAY_MS);
   }
   function postSidebarPreferences() {
     sidebar.postMessage(MESSAGE_NAMES.SidebarPreferences, {
@@ -2210,13 +2254,9 @@
     sidebarVisibilityTimer = null;
   }
   function toggleSidebarFromHotkey() {
+    cancelOpenOnLaunch();
     if (!windowReady) {
-      if (shouldOpenJellyfinLibrary({
-        windowReady,
-        windowClosed,
-        windowLoaded: core.window.loaded,
-        mediaPath: mpv.getString("path")
-      })) {
+      if (shouldOpenJellyfinLibrary(getCurrentLaunchState())) {
         pendingShowSidebar = playbackController.openLibrary();
       } else {
         pendingShowSidebar = true;
@@ -2234,6 +2274,7 @@
   initializeMediaOverlay();
   event2.on("mpv.pause.changed", syncBackdropEligibility);
   event2.on("iina.window-will-close", () => {
+    cancelOpenOnLaunch();
     stopSidebarVisibilityPolling();
     windowReady = false;
     windowClosed = true;
@@ -2261,6 +2302,7 @@
   });
   event2.on("iina.window-loaded", () => {
     logDebug("Jellyfin: Window loaded");
+    cancelOpenOnLaunch();
     windowClosed = false;
     backdropPreviewsEnabled = getBackdropPreviewsEnabled();
     loadMediaOverlay();
@@ -2315,4 +2357,5 @@
     }
     logDebug("Jellyfin: Ready");
   });
+  scheduleOpenOnLaunch();
 })();

@@ -4,6 +4,7 @@ export { CLIENT_VERSION } from "../../jellyfin/version";
 export { CLIENT_NAME, DEBUG_LOGS, DEVICE_NAME, TICKS_PER_SECOND };
 
 export const SHOW_SIDEBAR_DELAY_MS = 300;
+export const OPEN_ON_LAUNCH_DELAY_MS = 250;
 export const JELLYFIN_LIBRARY_TITLE = "Jellyfin";
 // The named filter keeps this mpv lavfi source parseable by Foundation's URL parser.
 export const JELLYFIN_LIBRARY_HOST_URL =
@@ -20,3 +21,4 @@ export const SKIP_SEGMENT_PREF_KEY = "skipSegmentsEnabled";
 export const AUTOPLAY_NEXT_PREF_KEY = "autoplayNextEpisodeEnabled";
 export const BACKDROP_PREVIEWS_PREF_KEY = "backdropPreviewsEnabled";
 export const PREFER_EPISODE_IMAGES_IN_NEXT_UP_PREF_KEY = "preferEpisodeImagesInNextUp";
+export const OPEN_ON_LAUNCH_PREF_KEY = "openOnLaunchEnabled";

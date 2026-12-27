@@ -18,7 +18,8 @@
     "skipSegmentsEnabled": true,
     "autoplayNextEpisodeEnabled": true,
     "backdropPreviewsEnabled": true,
-    "preferEpisodeImagesInNextUp": false
+    "preferEpisodeImagesInNextUp": false,
+    "openOnLaunchEnabled": false
   },
   "permissions": [
     "network-request",

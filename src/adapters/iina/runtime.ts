@@ -16,6 +16,8 @@ import {
     BACKDROP_PREVIEWS_PREF_KEY,
     JELLYFIN_LIBRARY_HOST_URL,
     JELLYFIN_LIBRARY_TITLE,
+    OPEN_ON_LAUNCH_DELAY_MS,
+    OPEN_ON_LAUNCH_PREF_KEY,
     PREFER_EPISODE_IMAGES_IN_NEXT_UP_PREF_KEY,
     SHOW_SIDEBAR_DELAY_MS
 } from "./constants";
@@ -30,7 +32,10 @@ import {
     setSidebarWidth
 } from "./mediaOverlay";
 import { clearAuthState, updateAuthState } from "../../jellyfin/session";
-import { shouldOpenJellyfinLibrary } from "../../sidebar/launch";
+import {
+    shouldAutoOpenJellyfinOnLaunch,
+    shouldOpenJellyfinLibrary
+} from "../../sidebar/launch";
 import { isHttpsUrl, logDebug, normalizeServerUrl } from "./utils";
 import type { CredentialRequest } from "../../jellyfin/credentials";
 import { handleCredentialRequest, type KeychainStore } from "./credentials";
@@ -48,6 +53,7 @@ let sidebarVisible = false;
 let backdropPreviewsEnabled = true;
 let activeBackdropItemId = "";
 let sidebarVisibilityTimer: ReturnType<typeof setInterval> | null = null;
+let openOnLaunchTimer: ReturnType<typeof setTimeout> | null = null;
 
 function getSidebarVisibility(): boolean {
     const sidebarWithVisibility = sidebar as typeof sidebar & { isVisible?: () => boolean };
@@ -93,6 +99,48 @@ function getBackdropPreviewsEnabled(): boolean {
     return Boolean(value);
 }
 
+function getOpenOnLaunchEnabled(): boolean {
+    return Boolean(preferences.get(OPEN_ON_LAUNCH_PREF_KEY));
+}
+
+function getCurrentLaunchState() {
+    return {
+        windowReady,
+        windowClosed,
+        windowLoaded: core.window.loaded,
+        mediaPath: mpv.getString("path")
+    };
+}
+
+function cancelOpenOnLaunch(): void {
+    if (!openOnLaunchTimer) {
+        return;
+    }
+    clearTimeout(openOnLaunchTimer);
+    openOnLaunchTimer = null;
+}
+
+function openLibraryForLaunch(): void {
+    if (!shouldAutoOpenJellyfinOnLaunch({
+        enabled: getOpenOnLaunchEnabled(),
+        ...getCurrentLaunchState()
+    })) {
+        return;
+    }
+    logDebug("Jellyfin: Opening library on launch");
+    pendingShowSidebar = playbackController.openLibrary();
+}
+
+function scheduleOpenOnLaunch(): void {
+    if (!getOpenOnLaunchEnabled()) {
+        return;
+    }
+    openOnLaunchTimer = setTimeout(() => {
+        openOnLaunchTimer = null;
+        openLibraryForLaunch();
+    }, OPEN_ON_LAUNCH_DELAY_MS);
+}
+
 function postSidebarPreferences(): void {
     sidebar.postMessage(MESSAGE_NAMES.SidebarPreferences, {
         backdropPreviewsEnabled,
@@ -132,13 +180,9 @@ function stopSidebarVisibilityPolling(): void {
 }
 
 function toggleSidebarFromHotkey(): void {
+    cancelOpenOnLaunch();
     if (!windowReady) {
-        if (shouldOpenJellyfinLibrary({
-            windowReady,
-            windowClosed,
-            windowLoaded: core.window.loaded,
-            mediaPath: mpv.getString("path")
-        })) {
+        if (shouldOpenJellyfinLibrary(getCurrentLaunchState())) {
             pendingShowSidebar = playbackController.openLibrary();
         } else {
             pendingShowSidebar = true;
@@ -161,6 +205,7 @@ initializeMediaOverlay();
 
 event.on("mpv.pause.changed", syncBackdropEligibility);
 event.on("iina.window-will-close", () => {
+    cancelOpenOnLaunch();
     stopSidebarVisibilityPolling();
     windowReady = false;
     windowClosed = true;
@@ -191,6 +236,7 @@ const playbackController = initializePlaybackHandlers({
 event.on("iina.window-loaded", () => {
     logDebug("Jellyfin: Window loaded");
 
+    cancelOpenOnLaunch();
     windowClosed = false;
     backdropPreviewsEnabled = getBackdropPreviewsEnabled();
     loadMediaOverlay();
@@ -260,3 +306,5 @@ event.on("iina.window-loaded", () => {
 
     logDebug("Jellyfin: Ready");
 });
+
+scheduleOpenOnLaunch();
